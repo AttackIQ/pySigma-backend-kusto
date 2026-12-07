@@ -2,6 +2,7 @@ import pytest
 
 from sigma.backends.kusto import KustoBackend
 from sigma.collection import SigmaCollection
+from sigma.processing.pipeline import ProcessingPipeline
 from sigma.pipelines.microsoft365defender import microsoft_365_defender_pipeline
 
 
@@ -610,3 +611,89 @@ def test_kusto_wildcard_regex_with_backslashes(microsoft365defender_backend: Kus
         == ['DeviceProcessEvents\n| where FolderPath matches regex "C:\\\\\\\\Windows.*\\\\\\\\process\\\\.exe"']
     )
 
+
+
+# ─── Multi-rule correlations with tables set via YAML set_state ──────────────
+
+
+def _yaml_set_table_pipeline(item_id: str, table: str, service: str) -> ProcessingPipeline:
+    return ProcessingPipeline.from_yaml(
+        f"""
+name: table {item_id}
+priority: 110
+transformations:
+- id: set_table_{item_id}
+  type: set_state
+  key: query_table
+  val: "{table}"
+  rule_conditions:
+    - type: logsource
+      product: azure
+      service: {service}
+"""
+    )
+
+
+@pytest.fixture
+def yaml_set_state_backend():
+    pipeline = _yaml_set_table_pipeline("a", "SigninLogs", "service_a") + _yaml_set_table_pipeline(
+        "b", "AuditLogs", "service_b"
+    )
+    return KustoBackend(processing_pipeline=pipeline)
+
+
+_set_state_base_rules = """
+title: Rule A
+id: 11111111-1111-1111-1111-111111111111
+name: rule_a
+status: test
+logsource:
+    product: azure
+    service: service_a
+detection:
+    selection:
+        FieldA: 'x'
+    condition: selection
+---
+title: Rule B
+id: 22222222-2222-2222-2222-222222222222
+name: rule_b
+status: test
+logsource:
+    product: azure
+    service: service_b
+detection:
+    selection:
+        FieldB: 'y'
+    condition: selection
+---
+title: Correlation
+id: 33333333-3333-3333-3333-333333333333
+status: test
+correlation:
+    rules:
+        - rule_a
+        - rule_b
+    group-by:
+        - CommonField
+    timespan: 1h
+"""
+
+
+@pytest.mark.parametrize(
+    "correlation_fields",
+    [
+        "    type: temporal\n",
+        "    type: temporal_ordered\n",
+        "    type: event_count\n    condition:\n        gte: 5\n",
+        "    type: value_count\n    condition:\n        gte: 2\n        field: CommonField\n",
+    ],
+    ids=["temporal", "temporal_ordered", "event_count", "value_count"],
+)
+def test_kusto_multi_rule_correlation_yaml_set_state_tables(yaml_set_state_backend, correlation_fields):
+    """Each union sub-query must use the table set_state assigns to its own base rule,
+    not the single query_table left in the state by the correlation rule."""
+    query = yaml_set_state_backend.convert(SigmaCollection.from_yaml(_set_state_base_rules + correlation_fields))[-1]
+    assert query.startswith("union\n")
+    assert '(\nSigninLogs\n| where FieldA =~ "x"' in query
+    assert '(\nAuditLogs\n| where FieldB =~ "y"' in query
