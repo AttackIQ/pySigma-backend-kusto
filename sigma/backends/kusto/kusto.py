@@ -7,6 +7,7 @@ from sigma.conversion.base import TextQueryBackend
 from sigma.conversion.deferred import DeferredQueryExpression
 from sigma.conversion.state import ConversionState
 from sigma.correlations import SigmaCorrelationConditionOperator, SigmaCorrelationRule
+from sigma.processing.transformations import SetStateTransformation
 from sigma.types import SigmaCompareExpression, SigmaNumber, SigmaString, SpecialChars
 
 
@@ -479,13 +480,26 @@ class KustoBackend(TextQueryBackend):
 
         Priority:
         1. ``rule._kusto_query_table`` — set by SetQueryTableStateTransformation (Python pipelines).
-        2. active pipeline state ``query_table`` — set via YAML ``set_state`` transformations.
+        2. last YAML ``set_state`` transformation for ``query_table`` whose rule_conditions match *rule*.
+        3. active pipeline state ``query_table`` as a fallback.
         """
         table = getattr(rule, "_kusto_query_table", None)
         if table is None:
             pipeline = getattr(self, "last_processing_pipeline", None)
             if pipeline is not None:
-                table = pipeline.state.get("query_table")
+                # The pipeline state is reset per rule, so here it belongs to the correlation rule,
+                # which matches every referenced rule's logsource conditions. Re-evaluate the
+                # set_state conditions against the base rule instead of trusting the state.
+                for item in pipeline.items:
+                    t = item.transformation
+                    if (
+                        isinstance(t, SetStateTransformation)
+                        and t.key == "query_table"
+                        and item.match_rule_conditions(rule)
+                    ):
+                        table = t.val
+                if table is None:
+                    table = pipeline.state.get("query_table")
         return table
 
     def _resolve_field_for_table(self, sigma_field: str, table: Optional[str], base_rule=None) -> str:
