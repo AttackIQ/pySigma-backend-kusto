@@ -68,7 +68,7 @@ The **pySigma Kusto Backend** transforms Sigma Rules into queries using [Kusto Q
    pip install pysigma-backend-kusto
    ```
 
-   > **Note:** This package requires `pySigma` version 1.0.0 or higher and Python 3.10+.
+   > **Note:** This package requires `pySigma` version 2.0.0 or higher and Python 3.11+.
 
 2. Convert a Sigma rule to MIcrosoft XDR KQL query using sigma-cli:
 
