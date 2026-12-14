@@ -11,7 +11,7 @@ packages = [
 
 [tool.poetry.dependencies]
 python = "^3.10"
-pysigma = "^1.0.0"
+pysigma = "^2.0.0"
 certifi = ">=2023.07.22"
 
 [tool.poetry.group.dev.dependencies]
