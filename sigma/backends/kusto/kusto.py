@@ -11,7 +11,7 @@ from sigma.conditions import (
 from sigma.conversion.base import TextQueryBackend
 from sigma.conversion.deferred import DeferredQueryExpression
 from sigma.conversion.state import ConversionState
-from sigma.types import SigmaCompareExpression, SigmaNumber, SigmaString, SpecialChars
+from sigma.types import SigmaCIDRExpression, SigmaCompareExpression, SigmaNumber, SigmaString, SpecialChars
 
 
 class KustoBackend(TextQueryBackend):
@@ -99,6 +99,19 @@ class KustoBackend(TextQueryBackend):
     cidr_in_list_expression: ClassVar[str] = (
         'ipv4_is_in_any_range({field}, "{value}")'  # CIDR expression query as format string with placeholders {field} = in({list})
     )
+
+    def convert_condition_field_eq_val_cidr(
+        self,
+        cond: ConditionFieldEqualsValueExpression,
+        state: ConversionState,
+    ) -> Union[str, DeferredQueryExpression]:
+        """Convert CIDR expressions using the appropriate IP family."""
+        cidr = cond.value
+
+        if isinstance(cidr, SigmaCIDRExpression) and cidr.network.version == 6:
+            return f'ipv6_is_match({cond.field}, "{cidr.network}")'
+
+        return super().convert_condition_field_eq_val_cidr(cond, state)
 
     # Numeric comparison operators
     compare_op_expression: ClassVar[str] = (
